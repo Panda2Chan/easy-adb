@@ -158,4 +158,18 @@ describe("设备应用库", () => {
     expect(screen.queryByText(/已卸载/)).toBeNull();
     expect(host.calls("uninstallApp").map((m) => m.payload)).toEqual([target]);
   });
+
+  it("列表显示应用名称和图标，并可用名称搜索", async () => {
+    const host = setup();
+    const icon =
+      "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==";
+    await host.reply("listApps", [{ ...user, label: "阅读器", iconDataUrl: icon }]);
+    expect(document.querySelector("img")?.getAttribute("src")).toBe(icon);
+    expect(screen.getByText("阅读器")).toBeTruthy();
+    expect(screen.getByText(user.packageName)).toBeTruthy();
+    fireEvent.change(screen.getByRole("searchbox"), { target: { value: "阅读" } });
+    expect(screen.getByText("阅读器")).toBeTruthy();
+    fireEvent.change(screen.getByRole("searchbox"), { target: { value: "不存在" } });
+    expect(screen.getByText("没有找到匹配的应用")).toBeTruthy();
+  });
 });

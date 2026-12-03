@@ -211,6 +211,7 @@ public partial class MainWindow : Window
                     Process.Start(new ProcessStartInfo("https://github.com/Panda2Chan/easy-adb") { UseShellExecute = true })?.Dispose();
                     break;
                 case "listApps": result = await Client().ListAppsAsync(Text("serial"), lifetime.Token); break;
+                case "appFaces": result = await Client().AppFacesAsync(Text("serial"), Text("packages"), lifetime.Token); break;
                 case "appInfo": result = await Client().AppInfoAsync(Text("serial"), Text("packageName"), lifetime.Token); break;
                 case "uninstallApp": await Client().UninstallAppAsync(Text("serial"), Text("packageName"), lifetime.Token); break;
                 case "list": result = await Client().ListAsync(lifetime.Token); break;

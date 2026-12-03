@@ -7,6 +7,7 @@ import {
   waitFor,
 } from "@testing-library/react";
 import { DeviceText } from "@/components/DeviceText";
+import { rememberSentText } from "@/lib/textHistory";
 import { UpdateCheck, isNewRelease } from "@/components/UpdateCheck";
 import { diagnoseInstall } from "@/lib/installDiagnosis";
 import { Bridge } from "@/lib/bridge";
@@ -59,4 +60,39 @@ it("仅把用户填写的文本发送到选中的序列号", async () => {
   expect(request.mock.calls).toEqual([
     ["sendText", { serial: "A", text: "test A&B" }],
   ]);
+});
+
+it("成功发送后在侧边保留记录，并可复制全文", async () => {
+  localStorage.clear();
+  const writeText = vi.fn().mockResolvedValue(undefined);
+  Object.assign(navigator, { clipboard: { writeText } });
+  const request = vi.fn().mockResolvedValue(null);
+  render(
+    <DeviceText
+      bridge={{ request } as unknown as Bridge}
+      serial="A"
+      name="客厅电视"
+    />,
+  );
+  fireEvent.change(screen.getByRole("textbox"), {
+    target: { value: "https://example.test/a" },
+  });
+  fireEvent.click(screen.getByRole("button", { name: "发送文本" }));
+  await screen.findByText("https://example.test/a");
+  fireEvent.click(screen.getByRole("button", { name: "复制" }));
+  await waitFor(() =>
+    expect(writeText).toHaveBeenCalledWith("https://example.test/a"),
+  );
+  expect(screen.getByRole("button", { name: "已复制" })).toBeTruthy();
+});
+it("最近发送只保留 10 条，相同文本回到顶部", () => {
+  localStorage.clear();
+  let items: string[] = [];
+  for (let i = 1; i <= 11; i += 1) items = rememberSentText(`text-${i}`, items);
+  expect(items).toHaveLength(10);
+  expect(items[0]).toBe("text-11");
+  expect(items).not.toContain("text-1");
+  items = rememberSentText("text-5", items);
+  expect(items[0]).toBe("text-5");
+  expect(items.filter((item) => item === "text-5")).toHaveLength(1);
 });

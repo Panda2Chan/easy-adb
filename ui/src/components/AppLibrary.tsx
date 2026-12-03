@@ -1,7 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
   ChevronRight,
-  Package,
   Search,
   ShieldCheck,
   Smartphone,
@@ -16,7 +15,8 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
-import { type Bridge, type InstalledApp, errorText } from "@/lib/bridge";
+import { appTitle, markColor, safeIcon } from "@/lib/appFace";
+import { type AppFace, type Bridge, type InstalledApp, errorText } from "@/lib/bridge";
 
 type Props = { bridge: Bridge; serial: string; deviceName: string };
 type ReadState<T> =
@@ -61,6 +61,29 @@ function Retry({ message, retry }: { message: string; retry: () => void }) {
   );
 }
 
+function AppIcon({ app }: { app: InstalledApp }) {
+  const src = safeIcon(app.iconDataUrl);
+  if (src) {
+    return (
+      <img
+        src={src}
+        alt=""
+        className="size-10 shrink-0 rounded-xl object-cover"
+      />
+    );
+  }
+  const title = appTitle(app);
+  return (
+    <span
+      aria-hidden
+      className="grid size-10 shrink-0 place-items-center rounded-xl text-sm font-semibold text-white"
+      style={{ background: markColor(app.packageName) }}
+    >
+      {[...title][0] || "?"}
+    </span>
+  );
+}
+
 export function AppLibrary(props: Props) {
   const { serial, deviceName } = props;
   return (
@@ -85,19 +108,57 @@ function DeviceApps({ bridge, serial, deviceName }: Props) {
   const list = useHostRead(
     useCallback(() => bridge.request("listApps", { serial }), [bridge, serial]),
   );
+  const [faces, setFaces] = useState<Record<string, AppFace>>({});
+  const [readingFaces, setReadingFaces] = useState(false);
   const [showSystem, setShowSystem] = useState(false);
   const [query, setQuery] = useState("");
-  const [selected, setSelected] = useState<InstalledApp | null>(null);
+  const [selected, setSelected] = useState<string | null>(null);
   const [notice, setNotice] = useState("");
   const search = useRef<HTMLInputElement>(null);
   const trigger = useRef<HTMLButtonElement | null>(null);
   const apps = list.state.phase === "ready" ? list.state.value : [];
+  const known = apps.map((app) => ({ ...app, ...faces[app.packageName] }));
   const term = query.trim().toLowerCase();
-  const visible = apps.filter(
+  const visible = known.filter(
     (app) =>
       (showSystem || !app.isSystem) &&
-      app.packageName.toLowerCase().includes(term),
+      `${app.label ?? ""} ${app.packageName}`.toLowerCase().includes(term),
   );
+  const selectedApp = known.find((app) => app.packageName === selected) ?? null;
+
+  useEffect(() => {
+    if (list.state.phase !== "ready") return;
+    const missing = list.state.value
+      .filter((app) => !app.label?.trim() || !safeIcon(app.iconDataUrl))
+      .map((app) => app.packageName);
+    if (missing.length === 0) return;
+    let active = true;
+    setReadingFaces(true);
+    (async () => {
+      for (let i = 0; i < missing.length && active; i += 4) {
+        try {
+          const batch = await bridge.request("appFaces", {
+            serial,
+            packages: missing.slice(i, i + 4).join(","),
+          });
+          if (!active || !Array.isArray(batch)) continue;
+          setFaces((prev) => {
+            const next = { ...prev };
+            for (const face of batch) {
+              if (face && typeof face.packageName === "string") next[face.packageName] = face;
+            }
+            return next;
+          });
+        } catch {
+          break;
+        }
+      }
+      if (active) setReadingFaces(false);
+    })();
+    return () => {
+      active = false;
+    };
+  }, [bridge, serial, list.state]);
 
   return (
     <>
@@ -129,8 +190,8 @@ function DeviceApps({ bridge, serial, deviceName }: Props) {
             <Input
               ref={search}
               type="search"
-              aria-label="搜索包名"
-              placeholder="搜索包名"
+              aria-label="搜索名称或包名"
+              placeholder="搜索名称或包名"
               className="border-border bg-background pl-9 text-sm"
               value={query}
               onChange={(event) => setQuery(event.target.value)}
@@ -139,40 +200,45 @@ function DeviceApps({ bridge, serial, deviceName }: Props) {
         </div>
         {visible.length > 0 ? (
           <ul className="divide-y divide-border">
-            {visible.map((app) => (
-              <li key={app.packageName}>
-                <button
-                  type="button"
-                  className="flex w-full items-center gap-3 px-4 py-3 text-left hover:bg-muted/50 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-primary"
-                  onClick={(event) => {
-                    trigger.current = event.currentTarget;
-                    setNotice("");
-                    setSelected(app);
-                  }}
-                >
-                  <span className="grid size-10 shrink-0 place-items-center rounded-xl bg-muted text-primary">
-                    <Package size={20} aria-hidden />
-                  </span>
-                  <span
-                    className="min-w-0 flex-1 truncate tabular-nums text-sm"
-                    title={app.packageName}
+            {visible.map((app) => {
+              const title = appTitle(app);
+              return (
+                <li key={app.packageName}>
+                  <button
+                    type="button"
+                    className="flex w-full items-center gap-3 px-4 py-3 text-left hover:bg-muted/50 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-primary"
+                    onClick={(event) => {
+                      trigger.current = event.currentTarget;
+                      setNotice("");
+                      setSelected(app.packageName);
+                    }}
                   >
-                    {app.packageName}
-                  </span>
-                  {app.isSystem && (
-                    <span className="flex items-center gap-1 text-xs text-muted-foreground">
-                      <ShieldCheck size={14} aria-hidden />
-                      系统
+                    <AppIcon app={app} />
+                    <span className="min-w-0 flex-1">
+                      <span className="block truncate text-sm font-medium" title={title}>
+                        {title}
+                      </span>
+                      {title !== app.packageName && (
+                        <span className="block truncate text-xs text-muted-foreground" title={app.packageName}>
+                          {app.packageName}
+                        </span>
+                      )}
                     </span>
-                  )}
-                  <ChevronRight
-                    size={16}
-                    className="shrink-0 text-muted-foreground"
-                    aria-hidden
-                  />
-                </button>
-              </li>
-            ))}
+                    {app.isSystem && (
+                      <span className="flex items-center gap-1 text-xs text-muted-foreground">
+                        <ShieldCheck size={14} aria-hidden />
+                        系统
+                      </span>
+                    )}
+                    <ChevronRight
+                      size={16}
+                      className="shrink-0 text-muted-foreground"
+                      aria-hidden
+                    />
+                  </button>
+                </li>
+              );
+            })}
           </ul>
         ) : (
           <div className="space-y-3 px-4 py-6 text-center text-sm">
@@ -203,16 +269,21 @@ function DeviceApps({ bridge, serial, deviceName }: Props) {
           </div>
         )}
       </div>
+      {readingFaces && (
+        <p role="status" className="text-xs text-muted-foreground">
+          正在读取应用名称和图标…
+        </p>
+      )}
       {notice && (
         <p role="status" className="break-all text-xs text-muted-foreground">
           {notice}
         </p>
       )}
-      {selected && (
+      {selectedApp && (
         <AppDetails
-          key={selected.packageName}
+          key={selectedApp.packageName}
           {...{ bridge, serial, deviceName }}
-          app={selected}
+          app={selectedApp}
           onClose={() => setSelected(null)}
           restoreFocus={() =>
             (trigger.current?.isConnected
@@ -222,7 +293,7 @@ function DeviceApps({ bridge, serial, deviceName }: Props) {
           }
           onRemoved={() => {
             setSelected(null);
-            setNotice(`已卸载 ${selected.packageName}`);
+            setNotice(`已卸载 ${appTitle(selectedApp)}`);
             list.reload();
           }}
         />
@@ -256,6 +327,7 @@ function AppDetails({
   restoreFocus: () => void;
 }) {
   const { packageName } = app;
+  const title = appTitle(app);
   const info = useHostRead(
     useCallback(
       () => bridge.request("appInfo", { serial, packageName }),
@@ -295,16 +367,23 @@ function AppDetails({
         }}
       >
         <DialogHeader>
-          <DialogTitle className="break-all pr-8">
-            {confirming ? "确认卸载应用？" : packageName}
-          </DialogTitle>
-          <DialogDescription className="break-all">
-            {confirming
-              ? `将从 ${deviceName || serial}（${serial}）卸载 ${packageName}，其应用数据也可能被删除。`
-              : app.isSystem
-                ? "系统应用"
-                : "用户应用"}
-          </DialogDescription>
+          <div className="flex items-center gap-3 pr-8">
+            <AppIcon app={app} />
+            <div className="min-w-0">
+              <DialogTitle className="break-all">
+                {confirming ? "确认卸载应用？" : title}
+              </DialogTitle>
+              <DialogDescription className="break-all">
+                {confirming
+                  ? `将从 ${deviceName || serial}（${serial}）卸载 ${title}（${packageName}），其应用数据也可能被删除。`
+                  : title === packageName
+                    ? app.isSystem
+                      ? "系统应用"
+                      : "用户应用"
+                    : packageName}
+              </DialogDescription>
+            </div>
+          </div>
         </DialogHeader>
         {confirming ? (
           <>

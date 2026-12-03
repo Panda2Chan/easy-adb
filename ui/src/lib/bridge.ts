@@ -7,7 +7,17 @@ export type Source =
   | { file: string; url?: never }
   | { url: string; file?: never };
 type Empty = Record<string, never>;
-export type InstalledApp = { packageName: string; isSystem: boolean };
+export type InstalledApp = {
+  packageName: string;
+  isSystem: boolean;
+  label?: string | null;
+  iconDataUrl?: string | null;
+};
+export type AppFace = {
+  packageName: string;
+  label: string | null;
+  iconDataUrl: string | null;
+};
 export type PackageReport = {
   token: string;
   format: "apk" | "apks" | "xapk";
@@ -30,6 +40,7 @@ type Payloads = {
   checkUpdate: Empty;
   openReleases: Empty;
   listApps: { serial: string };
+  appFaces: { serial: string; packages: string };
   appInfo: { serial: string; packageName: string };
   uninstallApp: { serial: string; packageName: string };
   version: Empty;
@@ -52,6 +63,7 @@ type Results = {
   checkUpdate: { version: string };
   openReleases: unknown;
   listApps: InstalledApp[];
+  appFaces: AppFace[];
   appInfo: { versionName: string | null; sizeBytes: number | null };
   uninstallApp: unknown;
   version: string;
