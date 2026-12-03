@@ -21,14 +21,20 @@ func entries(r *zip.Reader) (map[string]*zip.File, error) {
 	}
 	result := map[string]*zip.File{}
 	seen := map[string]bool{}
+	apkFold := map[string]bool{}
 	var total uint64
 	for _, f := range r.File {
 		n := strings.TrimSuffix(f.Name, "/")
-		key := strings.ToLower(n)
-		if n == "" || len(n) > 1024 || !utf8.ValidString(n) || strings.ContainsAny(n, `\:`) || path.IsAbs(n) || path.Clean(n) != n || n == "." || n == ".." || strings.HasPrefix(n, "../") || strings.IndexFunc(n, unicode.IsControl) >= 0 || seen[key] {
+		fold := strings.ToLower(n)
+		// aapt2 短路径会生成仅大小写不同的资源，Android 包内路径区分大小写。
+		// 归档路径不参与落盘，只拒绝完全相同的路径，以及 .apk 部件的大小写冲突。
+		if unsafeZipPath(n) || seen[n] || (strings.HasSuffix(fold, ".apk") && apkFold[fold]) {
 			return nil, errors.New("ZIP 含不安全或重复路径")
 		}
-		seen[key] = true
+		seen[n] = true
+		if strings.HasSuffix(fold, ".apk") {
+			apkFold[fold] = true
+		}
 		if f.Flags&1 != 0 || (!f.Mode().IsRegular() && !f.Mode().IsDir()) {
 			return nil, errors.New("不支持加密包、链接或特殊文件")
 		}
@@ -42,6 +48,11 @@ func entries(r *zip.Reader) (map[string]*zip.File, error) {
 	}
 	return result, nil
 }
+
+func unsafeZipPath(n string) bool {
+	return n == "" || len(n) > 1024 || !utf8.ValidString(n) || strings.ContainsAny(n, `\:`) || path.IsAbs(n) || path.Clean(n) != n || n == "." || n == ".." || strings.HasPrefix(n, "../") || strings.IndexFunc(n, unicode.IsControl) >= 0
+}
+
 func readEntry(f *zip.File, limit int64) ([]byte, error) {
 	if f == nil || f.UncompressedSize64 > uint64(limit) {
 		return nil, errors.New("包内文件缺失或过大")

@@ -176,3 +176,7 @@ dotnet publish src/EasyAdb.Windows -c Release -r win-x64 --self-contained true -
 - 启动时会查询 GitHub 正式发行版，也可在左下角手动检查更新。点击「查看并下载」会打开公开发行页。
 
 构建安装包需要 Go 1.22 或更高版本和 Android SDK Build-Tools。安装包自带预检工具。
+
+## 0.3.1
+
+- 修复 APK 预检把 aapt2 短路径中仅大小写不同的资源误判为重复路径。路径穿越、完全相同的条目，以及 `.apk` 部件的大小写冲突仍会拒绝。

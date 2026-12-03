@@ -37,3 +37,27 @@ func TestMetadata(t *testing.T) {
 		t.Fatal(m, err)
 	}
 }
+
+func TestArchiveAllowsResourceCaseVariants(t *testing.T) {
+	var b bytes.Buffer
+	w := zip.NewWriter(&b)
+	for _, n := range []string{"AndroidManifest.xml", "res/BM.png", "res/bm.png", "res/OC.png", "res/oC.png"} {
+		if _, err := w.Create(n); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := w.Close(); err != nil {
+		t.Fatal(err)
+	}
+	r, err := zip.NewReader(bytes.NewReader(b.Bytes()), int64(b.Len()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := entries(r)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got["res/BM.png"] == nil || got["res/bm.png"] == nil || got["res/oC.png"] == nil {
+		t.Fatalf("missing case-variant resources")
+	}
+}
